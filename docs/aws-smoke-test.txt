@@ -1,31 +1,31 @@
-CrossBook smoke test against AWS, 2026-12-10T01:59:25Z
+CrossBook smoke test against AWS, 2026-12-10T02:04:40Z
 region=us-east-2 cluster=cross-book service=cross-book
-task=ce0683c1925d4e5eb467c1931040df65
-task definition=cross-book:1
+task=4c891220e3404e4e996ba31b51c17a00
+task definition=cross-book:2
 
 == Health
 {"groups":["liveness","readiness"],"status":"UP"}
 
 == Open two practice accounts
-accounts: 3 4
+accounts: 5 6
 
-== Market buy 5 AAPL from the house (account 3)
+== Market buy 5 AAPL from the house (account 5)
 ('FILLED', 5)
 
 == Same limit order sent twice with one Idempotency-Key returns the same order
-first=4 retry=4
-open orders for 4: 1
+first=6 retry=6
+open orders for 6: 1
 
 == Cancel it
 CANCELLED
 
-== Portfolio of 3
-{'accountId': 3, 'username': 'smoke_a_1796867966', 'cash': 98843.5, 'reservedCash': 0.0, 'buyingPower': 98843.5, 'startingCash': 100000.0, 'marketValue': 1155.79, 'totalValue': 99999.29, 'unrealizedPnl': -0.71, 'realizedPnl': 0.0, 'totalPnl': -0.71}
+== Portfolio of 5
+{'accountId': 5, 'username': 'smoke_a_1796868280', 'cash': 98843.59, 'reservedCash': 0.0, 'buyingPower': 98843.59, 'startingCash': 100000.0, 'marketValue': 1155.76, 'totalValue': 99999.35, 'unrealizedPnl': -0.66, 'realizedPnl': 0.0, 'totalPnl': -0.65}
 
 == Ledger audit: no cash or shares created or destroyed
-{"balanced":true,"checkedAt":"2026-12-10T01:59:27.242530480Z","totals":{"accounts":4,"trades":2,"startingCash":400000.00,"userCash":397685.55,"houseCash":2314.45},"house":[{"symbol":"AAPL","quantity":-10,"cash":2314.45,"markPrice":231.1585,"profit":2.87}],"violations":[],"truncated":false}
+{"balanced":true,"checkedAt":"2026-12-10T02:04:46.144130669Z","totals":{"accounts":6,"trades":3,"startingCash":600000.00,"userCash":596529.14,"houseCash":3470.86},"house":[{"symbol":"AAPL","quantity":-15,"cash":3470.86,"markPrice":231.1515,"profit":3.59}],"violations":[],"truncated":false}
 
 == Order book AAPL
-{'symbol': 'AAPL', 'market': 'HOUSE', 'house': {'bid': 231.0734, 'ask': 231.3047}, 'feed': 231.1585, 'flowBps': 1.32, 'bookBps': 0.0, 'lastPrice': 231.2998}
+{'symbol': 'AAPL', 'market': 'HOUSE', 'house': {'bid': 231.059, 'ask': 231.2903}, 'feed': 231.1515, 'flowBps': 1.0, 'bookBps': 0.0, 'lastPrice': 231.2825}
 
 PASS

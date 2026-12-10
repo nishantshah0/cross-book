@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the image from the repo's Dockerfile, pushes it to ECR tagged with the commit,
 # and rolls the ECS service onto it. Run from a clean checkout of what you want live.
-# Usage: infra/deploy.sh          (needs aws, docker, terraform, python3)
+# Usage: infra/deploy.sh [--push-only]   (needs aws, docker, terraform, python3)
+# --push-only builds and pushes without touching ECS: use it once on a fresh setup,
+# before the first full terraform apply creates the service.
 set -euo pipefail
 cd "$(dirname "$0")"
 REGION=$(terraform output -raw region)
@@ -21,6 +23,7 @@ aws ecr get-login-password --region "$REGION" | docker login --username AWS --pa
 docker build --platform linux/arm64 -t "$REPO:$TAG" -t "$REPO:latest" .
 docker push "$REPO:$TAG"
 docker push "$REPO:latest"
+if [ "${1:-}" = "--push-only" ]; then echo "== Pushed $TAG"; exit 0; fi
 
 echo "== Register a task definition revision with the new image"
 CURRENT=$(aws ecs describe-services --region "$REGION" --cluster "$CLUSTER" --services "$SERVICE" \

@@ -55,10 +55,11 @@ Prices for us-east-2, from the AWS Price List API in December 2026, assuming it 
 cd infra
 cp terraform.tfvars.example terraform.tfvars   # allowed_cidr = your IP/32, alert_email
 terraform init
-terraform apply -target=aws_budgets_budget.monthly   # the budget first
-terraform apply -target=aws_ecr_repository.app       # then a repository to push to
-./deploy.sh  # or, on the very first run, push an image tagged latest before the next step
-terraform apply                                      # everything else
+terraform apply -target=aws_budgets_budget.monthly   # the budget, before anything billable
+terraform apply -target=aws_ecr_repository.app       # a repository to push to
+./deploy.sh --push-only                              # the first image
+terraform apply                                      # everything else; the service starts on that image
+./deploy.sh                                          # later deploys: build, push, roll the service
 ./smoke-test.sh ../docs/aws-smoke-test.txt
 terraform destroy                                    # removes all of it, including images and the database
 ```
