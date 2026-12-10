@@ -1,0 +1,31 @@
+CrossBook smoke test against AWS, 2026-12-10T01:59:25Z
+region=us-east-2 cluster=cross-book service=cross-book
+task=ce0683c1925d4e5eb467c1931040df65
+task definition=cross-book:1
+
+== Health
+{"groups":["liveness","readiness"],"status":"UP"}
+
+== Open two practice accounts
+accounts: 3 4
+
+== Market buy 5 AAPL from the house (account 3)
+('FILLED', 5)
+
+== Same limit order sent twice with one Idempotency-Key returns the same order
+first=4 retry=4
+open orders for 4: 1
+
+== Cancel it
+CANCELLED
+
+== Portfolio of 3
+{'accountId': 3, 'username': 'smoke_a_1796867966', 'cash': 98843.5, 'reservedCash': 0.0, 'buyingPower': 98843.5, 'startingCash': 100000.0, 'marketValue': 1155.79, 'totalValue': 99999.29, 'unrealizedPnl': -0.71, 'realizedPnl': 0.0, 'totalPnl': -0.71}
+
+== Ledger audit: no cash or shares created or destroyed
+{"balanced":true,"checkedAt":"2026-12-10T01:59:27.242530480Z","totals":{"accounts":4,"trades":2,"startingCash":400000.00,"userCash":397685.55,"houseCash":2314.45},"house":[{"symbol":"AAPL","quantity":-10,"cash":2314.45,"markPrice":231.1585,"profit":2.87}],"violations":[],"truncated":false}
+
+== Order book AAPL
+{'symbol': 'AAPL', 'market': 'HOUSE', 'house': {'bid': 231.0734, 'ask': 231.3047}, 'feed': 231.1585, 'flowBps': 1.32, 'bookBps': 0.0, 'lastPrice': 231.2998}
+
+PASS

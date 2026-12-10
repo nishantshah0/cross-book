@@ -70,14 +70,28 @@ docker compose --profile app up --build -d --wait
 
 To develop locally or run the tests, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Running on AWS
+
+The same container also runs on AWS: ECS on Fargate in front of RDS PostgreSQL, with images in ECR, the database password in SSM Parameter Store, and CloudWatch logs, alarms and a dashboard. All of it is Terraform in [`infra/`](infra/), so one `terraform apply` builds it and `terraform destroy` removes every piece. It costs about $26.50 a month if left running. There's no NAT gateway or load balancer, and only one IP can connect, because the app has no login.
+
+```bash
+cd infra && cp terraform.tfvars.example terraform.tfvars   # your IP and email
+terraform init && terraform apply
+./deploy.sh        # build the image, push to ECR, roll the ECS service
+./smoke-test.sh    # open accounts and place orders against AWS
+terraform destroy  # tear it all down
+```
+
+Architecture, cost breakdown and design choices: [docs/aws.md](docs/aws.md). A smoke test run against the live service: [docs/aws-smoke-test.txt](docs/aws-smoke-test.txt).
+
 ## Stack
 
-Java 21, Spring Boot 4.1 (Web MVC, Data JPA, WebSocket/STOMP), PostgreSQL 17, Flyway, React 19 and Vite, JUnit, Testcontainers, Playwright, Cypress, Docker Compose and GitHub Actions.
+Java 21, Spring Boot 4.1 (Web MVC, Data JPA, WebSocket/STOMP), PostgreSQL 17, Flyway, React 19 and Vite, JUnit, Testcontainers, Playwright, Cypress, Docker Compose, GitHub Actions, and AWS (ECS Fargate, RDS, ECR, CloudWatch) with Terraform.
 
 ## Limitations
 
 - **Simplified trading:** long-only, whole shares, no fees, market and limit orders only.
-- **Local use only:** there's no authentication, and accounts are unauthenticated practice accounts.
+- **No authentication:** accounts are unauthenticated practice accounts, so the AWS deployment only accepts connections from one IP.
 - **One node:** the matcher and database run on one machine. Matching state is rebuilt from Postgres on restart.
 
 ## License
