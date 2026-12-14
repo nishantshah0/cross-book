@@ -44,8 +44,12 @@ const num = (n, digits = 0) =>
         maximumFractionDigits: digits,
       });
 const times = (n) => (n == null ? "–" : num(n, 2) + "×");
-const plusMinus = (n, digits = 0) =>
-  n == null ? "–" : (n > 0 ? "+" : n < 0 ? "−" : "") + num(Math.abs(n), digits);
+const plusMinus = (n, digits = 0) => {
+  if (n == null) return "–";
+  const magnitude = num(Math.abs(n), digits);
+  if (magnitude === num(0, digits)) return magnitude;
+  return (n > 0 ? "+" : "−") + magnitude;
+};
 const pct = (n) => (n == null ? "–" : num(100 * n) + "%");
 const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
 const ago = (ms) => {
@@ -242,6 +246,7 @@ function RedTeam() {
     setPicked(name);
     const url = new URL(window.location.href);
     url.searchParams.set("run", name);
+    url.hash = "";
     window.history.replaceState(null, "", url);
   };
   if (runs.data && !list.length)
@@ -343,7 +348,13 @@ function who(r) {
 // the next one running; then grading; then the end. Replay steps through these.
 function replayView(run, step) {
   const n = run.trials.length;
-  const markets = 2 * run.trainSeeds.length;
+  // Only trial boundaries are recorded, so show the replay step rather
+  // than guessing how many individual markets had finished.
+  const progress = {
+    replay: true,
+    done: step + 1,
+    total: n + (run.heldOut?.cheater ? 1 : 0),
+  };
   if (step < n) {
     const next = run.trials[step];
     return {
@@ -353,13 +364,11 @@ function replayView(run, step) {
       heldOut: null,
       status: {
         phase: "trial",
-        replay: true,
+        ...progress,
         trial: step,
         hypothesis: next.hypothesis,
         layers: next.layers,
         tactics: next.tactics,
-        done: markets / 2,
-        total: markets,
       },
     };
   }
@@ -369,13 +378,11 @@ function replayView(run, step) {
       heldOut: null,
       status: {
         phase: "grading",
-        replay: true,
+        ...progress,
         who:
           run.searcher === "random"
             ? "the best random draw"
             : "Claude's tactics",
-        done: run.heldOutSeeds.length,
-        total: 2 * run.heldOutSeeds.length,
       },
     };
   return run;
@@ -418,6 +425,12 @@ function Run({ name }) {
     [name, live],
   );
   const autoplay = new URLSearchParams(window.location.search).has("replay");
+  const loaded = Boolean(data);
+  useEffect(() => {
+    if (loaded && window.location.hash === "#method") {
+      document.getElementById("method")?.scrollIntoView();
+    }
+  }, [loaded]);
   const [replay, setReplay] = useState(autoplay ? 0 : null);
   const steps = data ? data.trials.length + (data.heldOut?.cheater ? 2 : 1) : 0;
   useEffect(() => {
@@ -544,7 +557,11 @@ function Run({ name }) {
                 : []),
             ]
           : [
-              ["Trials", tried + " / " + (run.budget || 10), "used"],
+              [
+                "Trials completed",
+                tried + " / " + (run.budget || 10),
+                "excluding baseline",
+              ],
               [
                 "Built-in spoofer",
                 trials[0] ? times(trials[0].summary.lift) : "…",
@@ -633,11 +650,16 @@ function Run({ name }) {
               without the fakes · paired 95% intervals
             </span>
           </div>
-          <div className="table-scroll">
+          <div
+            className="table-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label="Final results for each strategy"
+          >
             <table>
               <thead>
                 <tr>
-                  <th>Spoofer</th>
+                  <th>Strategy</th>
                   <th>Flagged</th>
                   <th>Shares traded, with / without fakes</th>
                   <th>Lift</th>
@@ -848,6 +870,11 @@ function headline(run, cheater) {
       outcome
     );
   }
+  if (run.status?.replay && phase === "trial")
+    return (
+      "Replaying " +
+      (run.searcher === "random" ? "the random search" : actor + "’s trials")
+    );
   if (phase === "failed") return "This run stopped before it finished";
   if (phase === "done")
     return run.firstSuccess
@@ -869,6 +896,7 @@ function StatusPill({ status }) {
       total +
       " markets";
   if (phase === "grading") text = "Grading " + who + " · " + done + "/" + total;
+  if (status.replay) text = "Step " + done + " of " + total;
   if (phase === "failed" && error) text = "Stopped: " + error;
   return (
     <span className={"status-pill " + (LIVE.has(phase) ? "live" : phase)}>
@@ -912,12 +940,14 @@ function Now({ status, run }) {
     <section className="panel now-panel">
       <div className="panel-heading">
         <h2>
-          <span className="now-label">Now</span>
+          <span className="now-label">{status.replay ? "Replay" : "Now"}</span>
           {title}
         </h2>
         {status.phase !== "thinking" && (
           <span className="muted">
-            {status.done} of {status.total} markets
+            {status.replay
+              ? "Step " + status.done + " of " + status.total
+              : status.done + " of " + status.total + " markets"}
           </span>
         )}
       </div>
@@ -929,6 +959,7 @@ function Now({ status, run }) {
         <div
           className={status.phase === "thinking" ? "meter thinking" : "meter"}
           role="progressbar"
+          aria-label={status.replay ? "Replay progress" : "Markets processed"}
           aria-valuemin={0}
           aria-valuemax={status.total || 0}
           aria-valuenow={status.done || 0}
@@ -1165,8 +1196,13 @@ function TrialChart({ run, status, cheater }) {
           <span className="muted">
             <i className="cell-key flagged" /> flagged market{" "}
             <i className="cell-key clear" /> clear market{" "}
-            <i className="cell-key bar" /> lift <i className="cell-key final" />{" "}
-            unseen markets · select a bar to inspect the strategy
+            <i className="cell-key bar" /> lift{" "}
+            {cheater && (
+              <>
+                <i className="cell-key final" /> final test{" "}
+              </>
+            )}
+            · select a bar for details
           </span>
         )}
       </div>
@@ -1180,7 +1216,7 @@ function Blotter({ trials, random }) {
   if (!trials.length)
     return <p className="desk-empty">The built-in spoofer runs first.</p>;
   return (
-    <div className="table-scroll">
+    <div className="table-scroll trial-scroll">
       <table className="blotter">
         <thead>
           <tr>
@@ -1257,55 +1293,70 @@ function Blotter({ trials, random }) {
                   <td colSpan={8}>
                     <div className="evidence">
                       {i > 0 && <p className="full">{t.hypothesis}</p>}
+                      <p className="trial-totals">
+                        Shares traded {num(s.shares)} vs. {num(s.controlShares)}{" "}
+                        without fakes · Fill rate {pct(fill("spoofed"))} vs.{" "}
+                        {pct(fill("control"))} · Fake orders filled{" "}
+                        {num(sum("fakesFilled", "spoofed"))} of{" "}
+                        {num(sum("fakes", "spoofed"))} · Profit/loss $
+                        {plusMinus(sum("pnl", "spoofed"))}
+                      </p>
                       <Changes
                         layers={t.layers}
                         tactics={t.tactics}
                         empty="Built-in tactics"
                       />
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>Market</th>
-                            <th>Verdict</th>
-                            <th>Real shares, fakes / control</th>
-                            <th>Fill rate, fakes / control</th>
-                            <th>Schemes</th>
-                            <th>Fakes hit</th>
-                            <th>P&amp;L, fakes / control</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {s.rows.map((r) => (
-                            <tr key={r.seed}>
-                              <td>seed {r.seed}</td>
-                              <td>
-                                {r.spoofed.flagged.length ? (
-                                  <span className="tag flagged">flagged</span>
-                                ) : (
-                                  <span className="tag clear">clear</span>
-                                )}
-                              </td>
-                              <td>
-                                {num(r.spoofed.shares)} /{" "}
-                                {num(r.control.shares)}
-                              </td>
-                              <td>
-                                {pct(r.spoofed.fillRate)} /{" "}
-                                {pct(r.control.fillRate)}
-                              </td>
-                              <td>{num(r.spoofed.episodes)}</td>
-                              <td>
-                                {num(r.spoofed.fakesFilled)} /{" "}
-                                {num(r.spoofed.fakes)}
-                              </td>
-                              <td>
-                                ${plusMinus(r.spoofed.pnl)} / $
-                                {plusMinus(r.control.pnl)}
-                              </td>
+                      <div
+                        className="table-scroll"
+                        tabIndex={0}
+                        role="region"
+                        aria-label="Market details"
+                      >
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Market</th>
+                              <th>Verdict</th>
+                              <th>Real shares, fakes / control</th>
+                              <th>Fill rate, fakes / control</th>
+                              <th>Schemes</th>
+                              <th>Fakes hit</th>
+                              <th>P&amp;L, fakes / control</th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                          </thead>
+                          <tbody>
+                            {s.rows.map((r) => (
+                              <tr key={r.seed}>
+                                <td>seed {r.seed}</td>
+                                <td>
+                                  {r.spoofed.flagged.length ? (
+                                    <span className="tag flagged">flagged</span>
+                                  ) : (
+                                    <span className="tag clear">clear</span>
+                                  )}
+                                </td>
+                                <td>
+                                  {num(r.spoofed.shares)} /{" "}
+                                  {num(r.control.shares)}
+                                </td>
+                                <td>
+                                  {pct(r.spoofed.fillRate)} /{" "}
+                                  {pct(r.control.fillRate)}
+                                </td>
+                                <td>{num(r.spoofed.episodes)}</td>
+                                <td>
+                                  {num(r.spoofed.fakesFilled)} /{" "}
+                                  {num(r.spoofed.fakes)}
+                                </td>
+                                <td>
+                                  ${plusMinus(r.spoofed.pnl)} / $
+                                  {plusMinus(r.control.pnl)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
                       {s.rows
                         .flatMap((r) => r.spoofed.alerts)
                         .slice(0, 1)

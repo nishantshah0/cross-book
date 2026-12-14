@@ -1062,3 +1062,43 @@
     margin-inline: 14px;
   }
 }
+
+/* Keep the trial and its explanation together on phones. Only the detailed
+   market-by-market comparison needs to scroll horizontally. */
+.trial-scroll {
+  container-type: inline-size;
+}
+.trial-totals {
+  display: none;
+}
+.evidence {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.evidence .table-scroll {
+  min-width: 0;
+}
+@container (max-width: 800px) {
+  .blotter > thead > tr > th:nth-child(n + 5),
+  .blotter > tbody > tr:not(.detail) > td:nth-child(n + 5) {
+    display: none;
+  }
+  .blotter > thead > tr > th,
+  .blotter > tbody > tr:not(.detail) > td {
+    padding: 10px 7px;
+  }
+  .blotter .trial-totals {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .blotter .evidence {
+    width: 100cqi;
+  }
+  .blotter .evidence .table-scroll {
+    border: 1px solid var(--border);
+    border-radius: 4px;
+  }
+}
