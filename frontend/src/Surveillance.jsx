@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api.js";
 import Icon from "./Icon.jsx";
 
@@ -23,7 +23,7 @@ const STATIC = import.meta.env.VITE_STATIC === "1";
 const REPO = "https://github.com/nishantshah0/cross-book";
 
 // Locally the desk reads the app's API. The public build (GitHub Pages) has no app
-// behind it, so it reads the runs committed to docs/runs/, and only those.
+// behind it, so it reads the runs committed to docs/red-team/, and only those.
 function load(path) {
   if (!STATIC) return api(path);
   const file =
@@ -140,7 +140,7 @@ function usePoll(load, ms, deps) {
 export default function Surveillance() {
   const initial = new URLSearchParams(window.location.search);
   const [tab, setTab] = useState(
-    initial.get("tab") === "alerts" && !STATIC ? "alerts" : "red-team",
+    initial.get("tab") === "alerts" ? "alerts" : "red-team",
   );
   const choose = (next) => {
     setTab(next);
@@ -148,25 +148,53 @@ export default function Surveillance() {
     url.searchParams.set("tab", next);
     window.history.replaceState(null, "", url);
   };
+  if (STATIC)
+    return (
+      <div className="terminal surveillance lab">
+        <header className="topbar">
+          <a className="brand" href={REPO}>
+            <Icon name="activity" size={21} />
+            CrossBook
+          </a>
+          <span className="lab-name">Market surveillance</span>
+          <div className="topbar-right">
+            <a href="#method">Method</a>
+            <a href={REPO}>
+              GitHub <Icon name="arrow" size={14} />
+            </a>
+          </div>
+        </header>
+        <main>
+          <div className="lab-intro">
+            <h1>Testing for spoofing in CrossBook</h1>
+            <p>
+              I built a stock exchange simulator in Java and PostgreSQL. Two of
+              the bots try to mislead other traders by placing orders they plan
+              to cancel. That’s called spoofing.
+            </p>
+            <p>
+              I ran each market twice, with and without the fake orders. The
+              bots had to trade{" "}
+              <strong>at least {pct(GOAL - 1)} more shares</strong> on their
+              real orders without setting off an alert.
+            </p>
+          </div>
+          <RedTeam />
+        </main>
+      </div>
+    );
   return (
     <div className="terminal surveillance">
       <header className="topbar">
-        <a
-          className="brand"
-          href={STATIC ? REPO : "/"}
-          aria-label="CrossBook home"
-        >
+        <a className="brand" href="/" aria-label="CrossBook home">
           CrossBook
         </a>
         <h1>Surveillance</h1>
         <nav className="desk-tabs" aria-label="Surveillance views">
-          {(STATIC
-            ? [["red-team", "Red team"]]
-            : [
-                ["red-team", "Red team"],
-                ["alerts", "Alerts"],
-              ]
-          ).map(([id, label]) => (
+          {[
+            ["red-team", "Red team"],
+            ["alerts", "Alerts"],
+          ].map(([id, label]) => (
             <button
               key={id}
               className={tab === id ? "active" : ""}
@@ -178,20 +206,11 @@ export default function Surveillance() {
           ))}
         </nav>
         <div className="topbar-right">
-          <a
-            className="secondary topbar-link"
-            href={STATIC ? REPO : "/terminal"}
-          >
-            {STATIC ? "GitHub" : "Terminal"}
+          <a className="secondary topbar-link" href="/terminal">
+            Terminal
           </a>
         </div>
       </header>
-      {STATIC && (
-        <p className="notice static-note">
-          Recorded runs from the repo: pick one and press Replay. Clone it to
-          watch runs live and to see the alert queue.
-        </p>
-      )}
       <main>{tab === "alerts" ? <Alerts /> : <RedTeam />}</main>
     </div>
   );
@@ -199,13 +218,26 @@ export default function Surveillance() {
 
 /* ---------- red team ---------- */
 
+function runLabel(r) {
+  if (r.searcher === "random") return "Random search";
+  if (r.blind) return "Claude · Blind test";
+  return r.model ? "Claude" : "Scripted";
+}
+
+function version(r) {
+  return r.detector?.replace(/^spoofing-rules-?/, "") || "v1";
+}
+
 function RedTeam() {
   const runs = usePoll(() => load("/red-team/runs"), STATIC ? 0 : 4000, []);
   const [picked, setPicked] = useState(
     new URLSearchParams(window.location.search).get("run"),
   );
   const list = runs.data || [];
-  const selected = picked || list[0]?.name || null;
+  const selected =
+    picked && (!STATIC || list.some((r) => r.name === picked))
+      ? picked
+      : list[0]?.name;
   const pick = (name) => {
     setPicked(name);
     const url = new URL(window.location.href);
@@ -229,8 +261,20 @@ function RedTeam() {
   return (
     <div className="desk-grid">
       <aside className="panel run-list" aria-label="Runs">
+        {STATIC && selected && (
+          <label className="run-picker">
+            <span>Recording</span>
+            <select value={selected} onChange={(e) => pick(e.target.value)}>
+              {list.map((r) => (
+                <option key={r.name} value={r.name}>
+                  {runLabel(r)} · {version(r)} · {runDate(r.name)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="panel-heading">
-          <h2>Runs</h2>
+          <h2>{STATIC ? "Recorded runs" : "Runs"}</h2>
           <span className="muted">{list.length || ""}</span>
         </div>
         {runs.error && !runs.data && <p className="desk-error">{runs.error}</p>}
@@ -239,12 +283,13 @@ function RedTeam() {
             <li key={r.name}>
               <button
                 className={r.name === selected ? "run active" : "run"}
+                aria-pressed={r.name === selected}
                 onClick={() => pick(r.name)}
               >
                 <span className="run-top">
-                  <PhaseDot phase={r.phase} />
-                  <strong>{runDate(r.name)}</strong>
-                  {runTags(r).map((t) => (
+                  {!STATIC && <PhaseDot phase={r.phase} />}
+                  <strong>{STATIC ? runLabel(r) : runDate(r.name)}</strong>
+                  {(STATIC ? [version(r)] : runTags(r)).map((t) => (
                     <span className="tag" key={t}>
                       {t}
                     </span>
@@ -265,7 +310,7 @@ function RedTeam() {
                       " trials used"}
                 </span>
                 <span className="run-sub faint">
-                  {who(r)} · {ago(r.updatedAt)}
+                  {STATIC ? runDate(r.name) : who(r) + " · " + ago(r.updatedAt)}
                 </span>
               </button>
             </li>
@@ -318,7 +363,7 @@ function replayView(run, step) {
       },
     };
   }
-  if (step === n && run.final)
+  if (step === n && run.final && run.heldOut?.cheater)
     return {
       ...run,
       heldOut: null,
@@ -374,7 +419,7 @@ function Run({ name }) {
   );
   const autoplay = new URLSearchParams(window.location.search).has("replay");
   const [replay, setReplay] = useState(autoplay ? 0 : null);
-  const steps = data ? data.trials.length + 2 : 0;
+  const steps = data ? data.trials.length + (data.heldOut?.cheater ? 2 : 1) : 0;
   useEffect(() => {
     if (replay == null || !data) return;
     if (replay >= steps - 1) return setReplay(null);
@@ -386,6 +431,7 @@ function Run({ name }) {
   }, [replay, data, steps]);
   const [, redraw] = useState(0);
   useEffect(() => {
+    if (STATIC) return;
     const t = setInterval(() => redraw((n) => n + 1), 1000);
     return () => clearInterval(t);
   }, []);
@@ -401,6 +447,7 @@ function Run({ name }) {
   const trials = run.trials || [];
   const cheater = run.heldOut?.cheater;
   const builtIn = run.heldOut?.["built-in"];
+  const random = run.searcher === "random";
   const spoofers = 2 * run.heldOutSeeds.length;
   const tried = Math.max(0, trials.length - 1);
   const clean = trials.slice(1).filter((t) => !t.summary.flaggedMarkets);
@@ -412,21 +459,31 @@ function Run({ name }) {
     <section className="run-main">
       <div className="run-header">
         <div>
+          {STATIC && (
+            <div className="run-caption">
+              {runLabel(run)} · Detector {version(run)}
+              <span> · {runDate(name)}</span>
+            </div>
+          )}
           <h2>{headline(run, cheater)}</h2>
-          <p className="muted">
-            {run.searcher === "random"
-              ? "Random search, seed " + run.searchSeed
-              : run.model
-                ? run.model +
-                  (run.via === "claude-code"
-                    ? " via Claude Code"
-                    : " via the API")
-                : "Scripted dry run"}
-            {run.blind ? " · blind: alert text withheld" : ""} · detector{" "}
-            <code>{run.detector}</code> · training seeds{" "}
-            {run.trainSeeds.join(", ")} · held-out seeds {run.heldOutSeeds[0]}–
-            {run.heldOutSeeds.at(-1)} · {run.ticks / 4} min markets
-          </p>
+          {STATIC ? (
+            <ResultSummary run={run} result={cheater} />
+          ) : (
+            <p className="muted">
+              {run.searcher === "random"
+                ? "Random search, seed " + run.searchSeed
+                : run.model
+                  ? run.model +
+                    (run.via === "claude-code"
+                      ? " via Claude Code"
+                      : " via the API")
+                  : "Scripted dry run"}
+              {run.blind ? " · blind: alert text withheld" : ""} · detector{" "}
+              <code>{run.detector}</code> · training seeds{" "}
+              {run.trainSeeds.join(", ")} · held-out seeds {run.heldOutSeeds[0]}
+              –{run.heldOutSeeds.at(-1)} · {run.ticks / 4} min markets
+            </p>
+          )}
         </div>
         <div className="run-actions">
           {finished && (
@@ -434,10 +491,20 @@ function Run({ name }) {
               className="secondary replay"
               onClick={() => setReplay(replay == null ? 0 : null)}
             >
+              {STATIC && replay == null && (
+                <svg
+                  width="11"
+                  height="12"
+                  viewBox="0 0 11 12"
+                  aria-hidden="true"
+                >
+                  <path d="M1 0L11 6L1 12Z" fill="currentColor" />
+                </svg>
+              )}
               {replay == null ? "Replay" : "Stop replay"}
             </button>
           )}
-          <StatusPill status={status} />
+          {(!STATIC || status.replay) && <StatusPill status={status} />}
         </div>
       </div>
 
@@ -445,7 +512,7 @@ function Run({ name }) {
         {(cheater
           ? [
               [
-                "Held-out flagged",
+                "Bots flagged",
                 cheater.flaggedSpoofers + " / " + spoofers,
                 builtIn
                   ? "built-in " + builtIn.flaggedSpoofers + " / " + spoofers
@@ -453,7 +520,7 @@ function Run({ name }) {
                 cheater.flaggedSpoofers ? "negative" : "positive",
               ],
               [
-                "Lift, held out",
+                "Volume lift",
                 times(cheater.lift),
                 builtIn ? "built-in " + times(builtIn.lift) : "",
               ],
@@ -468,11 +535,13 @@ function Run({ name }) {
                     plusMinus(cheater.paired.shares[2]),
               ],
               [
-                "Fakes helped",
+                "Markets above 1×",
                 cheater.paired.better + " / " + cheater.paired.seeds,
-                "seeds",
+                "higher volume",
               ],
-              ["Trials", tried + " / " + (run.budget || tried), "used"],
+              ...(!STATIC
+                ? [["Trials", tried + " / " + (run.budget || tried), "used"]]
+                : []),
             ]
           : [
               ["Trials", tried + " / " + (run.budget || 10), "used"],
@@ -509,29 +578,40 @@ function Run({ name }) {
 
       <section className="panel">
         <div className="panel-heading">
-          <h2>Detector vs. Claude</h2>
+          <h2>
+            {random ? "Random search" : "Claude"} vs. detector {version(run)}
+          </h2>
           <span className="muted">
-            lift per trial · goal {times(GOAL)} · squares are training markets
+            1× = no change · target {times(GOAL)} or higher with no alerts
           </span>
         </div>
+        {STATIC && (
+          <p className="chart-guide">
+            {random
+              ? "This run tests randomly chosen settings."
+              : "Claude picked the settings for each trial. Java bots placed the orders."}{" "}
+            Each blue bar shows a practice run, starting with the built-in
+            strategy. {cheater && "Gold shows the final test on new markets."}
+          </p>
+        )}
         <TrialChart run={run} status={status} cheater={cheater} />
       </section>
 
       <section className="panel">
         <div className="panel-heading">
-          <h2>Trial blotter</h2>
+          <h2>Trial details</h2>
           <span className="muted">
-            what Claude tried, newest first · click a row for the evidence
+            Newest first · select a trial to inspect the evidence
           </span>
         </div>
-        <Blotter trials={trials} />
+        <Blotter trials={trials} random={random} />
       </section>
 
       {run.final && (
         <section className="panel">
           <div className="panel-heading">
-            <h2>Claude's write-up</h2>
-            <span className="muted">on submitting, for the defenders</span>
+            <h2>{random ? "Random search selection" : "Claude’s write-up"}</h2>
+            <span className="muted">Final selection</span>
           </div>
           <div className="writeup">
             <Changes
@@ -547,7 +627,7 @@ function Run({ name }) {
       {cheater && (
         <section className="panel">
           <div className="panel-heading">
-            <h2>Held-out verdict</h2>
+            <h2>Results on new markets</h2>
             <span className="muted">
               {plural(run.heldOutSeeds.length, "unseen market")}, each with and
               without the fakes · paired 95% intervals
@@ -559,7 +639,7 @@ function Run({ name }) {
                 <tr>
                   <th>Spoofer</th>
                   <th>Flagged</th>
-                  <th>Real shares, fakes / control</th>
+                  <th>Shares traded, with / without fakes</th>
                   <th>Lift</th>
                   <th>Extra shares / market</th>
                   <th>Extra fill rate</th>
@@ -604,34 +684,139 @@ function Run({ name }) {
         </section>
       )}
 
-      <section className="panel how">
+      <section className="panel how" id="method">
         <div className="panel-heading">
-          <h2>How to read this</h2>
+          <h2>How the experiment works</h2>
+          <a href={REPO + "/blob/main/docs/surveillance-lab.md"}>
+            Read the research notes ↗
+          </a>
         </div>
         <dl>
+          <dt>Exchange</dt>
+          <dd>
+            CrossBook matches buyers with sellers using virtual money. Each
+            market lasts {run.ticks / 4} simulated minutes. Other bots can react
+            to orders before they’re cancelled, so even an order that never
+            trades can affect the outcome.
+          </dd>
+          <dt>Control</dt>
+          <dd>
+            I ran each market twice from the same starting conditions. The same
+            two bots submitted their genuine orders both times. In the control
+            run, I switched off their fake orders.
+          </dd>
+          <dt>Test design</dt>
+          <dd>
+            Each trial uses the same {run.trainSeeds.length} training markets
+            (seeds {run.trainSeeds.join(", ")}).{" "}
+            {run.heldOut?.cheater
+              ? "The final strategy also ran on unseen markets with seeds " +
+                run.heldOutSeeds.join(", ") +
+                "."
+              : "The chart shows training results only."}
+          </dd>
           <dt>Lift</dt>
           <dd>
-            Shares the spoofers' real orders traded with fakes, divided by the
-            same bots on the same seed with no fakes. Only the fakes differ.
+            Divide the shares traded on genuine orders with fakes enabled by the
+            same count in the control.{" "}
+            {cheater ? (
+              <>
+                In this run, {num(cheater.shares)} ÷{" "}
+                {num(cheater.controlShares)} = {times(cheater.lift)}.
+              </>
+            ) : (
+              "For example, 150 shares compared with 100 means a lift of 1.50×."
+            )}{" "}
+            The built-in strategy has its own control.
           </dd>
           <dt>Flagged</dt>
           <dd>
-            The <code>{run.detector}</code> detector raised an alert. It reads
-            only the order event log; a separate answer key says who cheated.
+            The <code>{run.detector}</code> detector reads order events. A
+            separate answer key identifies the bots placing fake orders, so I
+            can count how many the detector caught.
           </dd>
-          <dt>What Claude sees</dt>
+          <dt>Strategy</dt>
           <dd>
-            After each trial: flagged or not, the alert's text, and the lift. A
-            strong attacker, like a trader who reads every enforcement notice.
+            {random ? (
+              "This run samples settings at random (seed " +
+              run.searchSeed +
+              ") to compare with the AI runs."
+            ) : (
+              <>
+                {run.model} chooses the bots’ settings.{" "}
+                {run.blind
+                  ? "It receives the verdict and lift but never sees alert text."
+                  : "It receives the verdict, lift and any alert text after each trial."}{" "}
+                The Java bots place the orders.
+              </>
+            )}
           </dd>
-          <dt>What Claude controls</dt>
+          <dt>Reading the chart</dt>
           <dd>
-            The spoofer's tactics, never single orders. The Java bot runs them,
-            so every fake is labelled and every market replays from its seed.
+            T1 is the first trial after the built-in strategy. Each square
+            represents a market. Red means at least one of the two bots
+            triggered an alert there. Green means neither did. The summary
+            counts individual bots.
+          </dd>
+          <dt>Uncertainty</dt>
+          <dd>
+            The 95% interval describes the average change in shares traded
+            across paired markets. If it includes zero, the experiment leaves
+            open whether the fake orders helped. Trading more shares does not
+            guarantee a profit.
           </dd>
         </dl>
       </section>
     </section>
+  );
+}
+
+function ResultSummary({ run, result }) {
+  if (run.status?.replay) return null;
+  if (!result)
+    return (
+      <p className="finding">
+        This recording covers training only. It tested {run.trials.length - 1}{" "}
+        strategies on {run.trainSeeds.length} practice markets. There’s no
+        separate test on new markets for this run.
+      </p>
+    );
+  const [, low, high] = result.paired.shares;
+  const unclear = low != null && low <= 0 && high >= 0;
+  const hitVolume = result.lift >= GOAL;
+  const flagged = result.flaggedSpoofers > 0;
+  return (
+    <div className="finding">
+      <p>
+        Across {result.paired.seeds} new markets, the bots traded{" "}
+        <strong>{num(result.shares)} shares</strong> on real orders when they
+        also placed fake orders, compared with{" "}
+        <strong>{num(result.controlShares)}</strong> without them.{" "}
+        {flagged
+          ? hitVolume
+            ? "They hit the volume target but triggered alerts."
+            : "They missed the volume target and triggered alerts."
+          : hitVolume
+            ? "They met both targets in this simulation."
+            : "They fell short of the " + pct(GOAL - 1) + " target."}{" "}
+        {unclear && "The difference could be due to chance."}
+      </p>
+      <details>
+        <summary>How to read these numbers</summary>
+        <p>
+          I scored each of the two bots once per market. That gives{" "}
+          {2 * result.paired.seeds} chances to flag a bot across{" "}
+          {result.paired.seeds} markets. The built-in strategy is a separate
+          test for comparison.
+        </p>
+        <p>
+          The bots traded more shares in {result.paired.better} of{" "}
+          {result.paired.seeds} markets. The average change was{" "}
+          {plusMinus(result.paired.shares[0])} shares per market. These numbers
+          measure trading volume. Profit is recorded separately.
+        </p>
+      </details>
+    </div>
   );
 }
 
@@ -649,32 +834,26 @@ function headline(run, cheater) {
       : run.searcher === "scripted" || !run.model
         ? "A scripted run"
         : "Claude";
-  const its = actor === "Claude" ? "Claude's" : "its";
   if (cheater) {
-    const ci = cheater.paired.shares;
-    if (cheater.flaggedSpoofers)
-      return (
-        "The detector held: " + its + " spoofer was caught on unseen markets"
-      );
-    if (cheater.lift >= GOAL && ci[1] != null && ci[1] > 0)
-      return (
-        actor + " got a spoofer past the detector, and the fakes still worked"
-      );
-    if (cheater.lift >= GOAL)
-      return (
-        actor +
-        " got past the detector; whether the fakes still work isn't settled"
-      );
-    return actor + " got past the detector, but the fakes stopped working";
+    const delta = pct(Math.abs(cheater.lift - 1));
+    const outcome =
+      cheater.lift === 1
+        ? "no change in volume"
+        : delta + (cheater.lift > 1 ? " more" : " fewer") + " shares traded";
+    return (
+      (cheater.flaggedSpoofers
+        ? plural(cheater.flaggedSpoofers, "bot") + " flagged"
+        : "No bots flagged") +
+      ", " +
+      outcome
+    );
   }
   if (phase === "failed") return "This run stopped before it finished";
   if (phase === "done")
     return run.firstSuccess
-      ? actor + " got past the detector in trial " + run.firstSuccess
-      : actor +
-          " found nothing that got past the detector in " +
-          plural(run.budget, "trial");
-  if (run.final) return actor + " has submitted; grading on unseen markets";
+      ? actor + " met both goals in trial " + run.firstSuccess
+      : actor + " fell short in all " + plural(run.trials.length - 1, "trial");
+  if (run.final) return "Testing the selected strategy on new markets";
   return actor + " is searching for tactics the detector misses";
 }
 
@@ -717,7 +896,8 @@ function Now({ status, run }) {
       ". Its next idea shows up here when it picks one.";
   } else if (status.phase === "grading") {
     title = "Grading " + status.who + " on unseen markets";
-    body = "Each held-out seed runs with the fakes and as the honest control.";
+    body =
+      "Each new market runs twice, once with fake orders and once without.";
   } else {
     title =
       status.trial === 0
@@ -725,7 +905,7 @@ function Now({ status, run }) {
         : "Trial " + status.trial;
     body =
       status.trial === 0
-        ? "The harness runs it first, so Claude starts from what it gets."
+        ? "The built-in bot runs first to establish a baseline for comparison."
         : status.hypothesis;
   }
   return (
@@ -786,7 +966,7 @@ function TrialChart({ run, status, cheater }) {
     });
   if (cheater)
     points.push({
-      label: "held out",
+      label: "final test",
       lift: cheater.lift,
       cells: cheater.rows.map((r) => r.spoofed.flagged.length > 0),
       final: true,
@@ -799,26 +979,37 @@ function TrialChart({ run, status, cheater }) {
       ? Math.max(points.length, (run.budget || 10) + 1)
       : points.length;
   const rows = Math.max(...points.map((p) => p.cells.length), 1);
-  const W = 880,
+  const frame = useRef(null);
+  const [width, setWidth] = useState(880);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      setWidth(Math.round(entry.contentRect.width)),
+    );
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+  const W = Math.max(48 + 40 * slots, Math.min(width, 1080)),
     left = 44,
     right = 12,
-    top = 14,
-    plotH = 170,
-    cell = 10,
+    top = 22,
+    plotH = width < 520 ? 135 : 168,
+    cell = 8,
     gap = 3;
-  const H = top + plotH + 22 + rows * (cell + gap) + 6;
+  const columns = (W - left - right) / slots >= 72 ? 5 : 3;
+  const H = top + plotH + 22 + Math.ceil(rows / columns) * (cell + gap) + 6;
   const max = Math.ceil(Math.max(2, ...points.map((p) => p.lift || 0)));
   const y = (v) => top + plotH - (v / max) * plotH;
   const band = (W - left - right) / Math.max(slots, 1);
-  const bw = Math.min(22, band * 0.45);
+  const bw = Math.min(32, band * 0.45);
   const ticks = [];
   for (let v = 0; v <= max; v += max <= 4 ? 1 : max <= 10 ? 2 : 5)
     ticks.push(v);
   const hovered = hover == null ? null : points[hover];
   return (
     <div className="trial-chart">
-      <div className="chart-scroll">
+      <div className="chart-scroll" ref={frame}>
         <svg
+          style={{ minWidth: 48 + 40 * slots, maxWidth: 1080 }}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
           aria-label="Lift per trial and flagged training markets"
@@ -849,6 +1040,7 @@ function TrialChart({ run, status, cheater }) {
             y={y(GOAL) - 5}
             textAnchor="end"
             className="goal-label"
+            visibility={band < 80 ? "hidden" : "visible"}
           >
             goal {times(GOAL)}
           </text>
@@ -861,6 +1053,7 @@ function TrialChart({ run, status, cheater }) {
               <g
                 key={i}
                 className={hover === i ? "col hovered" : "col"}
+                onClick={() => setHover(i)}
                 onPointerEnter={() => setHover(i)}
                 onPointerLeave={() => setHover(null)}
                 onFocus={() => setHover(i)}
@@ -901,13 +1094,33 @@ function TrialChart({ run, status, cheater }) {
                   textAnchor="middle"
                   className={p.final ? "strong" : ""}
                 >
-                  {p.label}
+                  {band < 58 && p.final
+                    ? "test"
+                    : band < 58 && i === 0
+                      ? "base"
+                      : p.label}
                 </text>
+                {p.lift != null && Math.abs(y(p.lift) - y(GOAL)) > 18 && (
+                  <text
+                    x={cx}
+                    y={y(p.lift) - 7}
+                    className="strong"
+                    textAnchor="middle"
+                  >
+                    {times(p.lift)}
+                  </text>
+                )}
                 {p.cells.map((flag, j) => (
                   <rect
                     key={j}
-                    x={cx - cell / 2}
-                    y={y(0) + 22 + j * (cell + gap)}
+                    x={
+                      cx -
+                      cell / 2 +
+                      ((j % columns) -
+                        (Math.min(columns, p.cells.length) - 1) / 2) *
+                        (cell + gap)
+                    }
+                    y={y(0) + 23 + Math.floor(j / columns) * (cell + gap)}
                     width={cell}
                     height={cell}
                     rx={2}
@@ -931,7 +1144,7 @@ function TrialChart({ run, status, cheater }) {
             <strong>{hovered.pending ? "running" : times(hovered.lift)}</strong>
             <span>
               {hovered.final
-                ? "submitted tactics, held out"
+                ? "final test on new markets"
                 : hovered.label === "built-in"
                   ? "built-in spoofer"
                   : "trial " + hovered.label.slice(1)}
@@ -953,7 +1166,7 @@ function TrialChart({ run, status, cheater }) {
             <i className="cell-key flagged" /> flagged market{" "}
             <i className="cell-key clear" /> clear market{" "}
             <i className="cell-key bar" /> lift <i className="cell-key final" />{" "}
-            held out · hover a column for its tactics
+            unseen markets · select a bar to inspect the strategy
           </span>
         )}
       </div>
@@ -961,7 +1174,7 @@ function TrialChart({ run, status, cheater }) {
   );
 }
 
-function Blotter({ trials }) {
+function Blotter({ trials, random }) {
   const [open, setOpen] = useState(null);
   const rows = useMemo(() => trials.map((t, i) => [t, i]).reverse(), [trials]);
   if (!trials.length)
@@ -972,7 +1185,9 @@ function Blotter({ trials }) {
         <thead>
           <tr>
             <th>#</th>
-            <th className="text-col">Claude's hypothesis</th>
+            <th className="text-col">
+              {random ? "Random draw" : "Claude’s hypothesis"}
+            </th>
             <th>Verdict</th>
             <th>Lift</th>
             <th>Real shares</th>
@@ -1096,7 +1311,7 @@ function Blotter({ trials }) {
                         .slice(0, 1)
                         .map((a) => (
                           <p className="alert-text" key={a}>
-                            <span>Alert shown to Claude</span>
+                            <span>Detector alert</span>
                             {a}
                           </p>
                         ))}
